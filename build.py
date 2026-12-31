@@ -12,13 +12,21 @@ Armor:     textures/entity/equipment/<Ebene>/...  die Texturen
            equipment/...      sagt, welche Textur auf welche Ebene kommt
 Painting:  textures/painting/...  das Bild
            painting_variant/...   die Größe in Blöcken (liegt im Datapack)
+
+Optionen:
+  --ja        fragt nicht nach, wenn Namen aus dem letzten Release fehlen
+  --pruefen   ändert pack/ und datapack/ nicht, sondern prüft, ob sie zu src/ passen.
+              Das benutzt GitHub
 """
 
 import json
 import re
 import struct
 import sys
+import urllib.error
+import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 
 try:
@@ -70,6 +78,8 @@ def lies_config() -> dict:
             raise ValueError("beschreibung muss ein Text sein")
         if type(config["paintings"]["stonecutter"]) is not bool:
             raise ValueError("stonecutter muss true oder false sein")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", config["github"]["repo"]):
+            raise ValueError("repo muss so aussehen: name/repo")
         return config
     except FileNotFoundError:
         fehler.append("config.toml fehlt")
@@ -104,6 +114,60 @@ def pruefe_png(pfad: Path) -> tuple[int, int] | None:
     if breite % 16 or hoehe % 16:
         warnungen.append(f"{kurz(pfad)}: Maße {breite}×{hoehe} sind nicht durch 16 teilbar")
     return breite, hoehe
+
+
+def ist_durchsichtig(pfad: Path) -> bool:
+    """Sucht nach durchsichtigen Stellen. Seltene Arten von PNG (16 Bit, Interlaced) überspringt es."""
+    daten, stelle, bild, trns = pfad.read_bytes(), 8, b"", b""
+    breite, hoehe, bit, farbtyp, _, _, interlace = struct.unpack(">IIBBBBB", daten[16:29])
+    while stelle + 8 <= len(daten):
+        laenge, art = struct.unpack(">I4s", daten[stelle : stelle + 8])
+        inhalt = daten[stelle + 8 : stelle + 8 + laenge]
+        if art == b"IDAT":
+            bild += inhalt
+        elif art == b"tRNS":
+            trns = inhalt
+        stelle += laenge + 12
+    # Farbtyp 6 = RGBA, 4 = Graustufen mit Alpha, 3 = Palette
+    pro_pixel = {6: 4, 4: 2, 3: 1}.get(farbtyp)
+    if interlace or not pro_pixel or (farbtyp == 3 and not trns) or (farbtyp != 3 and bit != 8):
+        return False
+    try:
+        roh = zlib.decompress(bild)
+    except zlib.error:
+        fehler.append(f"{kurz(pfad)}: PNG ist beschädigt")
+        return False
+    # Kleine Paletten packen mehrere Pixel in ein Byte
+    spalten = (breite * bit + 7) // 8
+    zeile = spalten * pro_pixel + 1
+    oben = [0] * spalten
+    for y in range(hoehe):
+        # Nur der letzte Wert pro Pixel zählt: Alpha oder die Nummer in der Palette
+        filterart = roh[y * zeile]
+        werte = roh[y * zeile + pro_pixel : (y + 1) * zeile : pro_pixel]
+        links = ecke = 0
+        jetzt = []
+        for wert, o in zip(werte, oben):
+            if filterart == 1:
+                wert += links
+            elif filterart == 2:
+                wert += o
+            elif filterart == 3:
+                wert += (links + o) // 2
+            elif filterart == 4:
+                p = links + o - ecke
+                a, b, c = abs(p - links), abs(p - o), abs(p - ecke)
+                wert += links if a <= b and a <= c else o if b <= c else ecke
+            links, ecke = wert & 255, o
+            jetzt.append(links)
+        if farbtyp == 3:
+            nummern = [b >> s & (1 << bit) - 1 for b in jetzt for s in range(8 - bit, -1, -bit)][:breite]
+            if any(n < len(trns) and trns[n] < 255 for n in nummern):
+                return True
+        elif min(jetzt) < 255:
+            return True
+        oben = jetzt
+    return False
 
 
 def sammle(basis: Path, *endungen: str) -> list[Path]:
@@ -261,6 +325,8 @@ class Bau:
         modelle = [p for p in dateien if p.suffix == ".json"]
         for png in pngs:
             pruefe_png(png)
+            if re.search(r"_\d+x\d+$", png.stem):
+                warnungen.append(f"{kurz(png)}: Ist das ein Painting? Dann gehört es nach src/paintings/")
 
         # 1. Eigene Modelle. Danach steht fest, welche PNGs nur Texturen sind
         vorlagen: dict[Path, tuple[str, list[str]]] = {}
@@ -360,6 +426,10 @@ class Bau:
                     f"{kurz(png)}: Bild ({groesse[0]}×{groesse[1]}) passt nicht zu {breite}x{hoehe} Blöcken "
                     "und wird verzerrt"
                 )
+            if groesse and ist_durchsichtig(png):
+                warnungen.append(
+                    f"{kurz(png)}: Hat durchsichtige Stellen, die werden im Spiel mit Streifen gefüllt"
+                )
             ns, *ordner = png.relative_to(PAINTINGS).parent.parts
             name = "/".join([*ordner, treffer[1]])
             self.merke("Paintings", f"{ns}:{name}")
@@ -455,8 +525,34 @@ def mcmeta(beschreibung: str, nummer: int) -> bytes:
     return als_json({"pack": {"description": beschreibung, "min_format": nummer, "max_format": nummer}})
 
 
+def passt(ordner: Path, dateien: dict[str, bytes]) -> bool:
+    """Ist der Ordner genau das, was das Skript bauen würde?"""
+    da = {p.relative_to(ordner).as_posix(): p.read_bytes() for p in ordner.rglob("*") if p.is_file()}
+    return da == dateien
+
+
+def namen_im_release(repo: str) -> set[str]:
+    """Liest die Namensliste, die am letzten Release hängt."""
+    try:
+        url = f"https://github.com/{repo}/releases/latest/download/namen.txt"
+        with urllib.request.urlopen(url, timeout=10) as antwort:
+            return set(antwort.read().decode("utf-8").splitlines())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return set()  # Es gibt noch kein Release
+        print(f"Hinweis: Vergleich mit dem letzten Release nicht möglich (Fehler {e.code})\n")
+    except OSError:
+        print("Hinweis: Vergleich mit dem letzten Release nicht möglich, keine Verbindung zu GitHub\n")
+    return set()
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    optionen = set(sys.argv[1:])
+    if unbekannt := optionen - {"--ja", "--pruefen"}:
+        print(f"Unbekannte Option: {', '.join(sorted(unbekannt))}")
+        return 1
+    pruefen = "--pruefen" in optionen
     config = lies_config()
     bau = Bau()
     bau.baue_items()
@@ -478,10 +574,31 @@ def main() -> int:
     pack = config["pack"]
     bau.dateien["pack.mcmeta"] = mcmeta(pack["beschreibung"], pack["format"])
     bau.daten["pack.mcmeta"] = mcmeta(f"{pack['beschreibung']}: Paintings", pack["format_datapack"])
+    liste = sorted(f"{art} {name}" for art, namen in bau.namen.items() for name in namen)
+
+    if fehlend := sorted(namen_im_release(config["github"]["repo"]) - set(liste)):
+        print(f"Diese Namen aus dem letzten Release fehlen jetzt ({len(fehlend)}):")
+        print(*(f"  - {n}" for n in fehlend), sep="\n")
+        print("Fertige Items, Armor und Paintings mit diesen Namen verlieren im Spiel ihr Aussehen.\n")
+        if not pruefen and "--ja" not in optionen:
+            try:
+                antwort = input("Trotzdem bauen? (j/n) ")
+            except EOFError:
+                antwort = ""
+            if antwort.strip().lower() not in ("j", "ja"):
+                print("Abgebrochen, der bisherige Stand ist unverändert.")
+                return 1
+            print()
+
+    if pruefen and not (passt(PACK, bau.dateien) and passt(DATAPACK, bau.daten)):
+        print("pack/ oder datapack/ passt nicht zu src/.")
+        print("Bitte build.bat starten und die geänderten Dateien mit pushen.")
+        return 1
     try:
-        geaendert = schreibe_pack(PACK, bau.dateien) + schreibe_pack(DATAPACK, bau.daten)
+        geaendert = 0 if pruefen else schreibe_pack(PACK, bau.dateien) + schreibe_pack(DATAPACK, bau.daten)
         schreibe_zip(BUILD / "RP.zip", bau.dateien)
         schreibe_zip(BUILD / "DP.zip", bau.daten)
+        (BUILD / "namen.txt").write_bytes(("\n".join(liste) + "\n").encode("utf-8"))
     except PermissionError as e:
         print(f"Kein Zugriff auf {e.filename}. Ist die Datei noch in einem anderen Programm offen?")
         return 1
@@ -490,6 +607,9 @@ def main() -> int:
         if namen:
             print(f"{art} ({len(namen)}):")
             print(*(f"  {n}" for n in sorted(namen)), sep="\n", end="\n\n")
+    if pruefen:
+        print("Alles in Ordnung, pack/ und datapack/ passen zu src/.")
+        return 0
     print(f"Fertig. {geaendert} Dateien geändert, zum Testen: build/RP.zip und build/DP.zip")
     return 0
 
