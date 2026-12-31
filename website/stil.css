@@ -1,0 +1,111 @@
+/* Farben aus dem Logo: Kreis #2196f2, Schatten #186fb3 (Schwarz mit 25,88 % darüber), noch einmal darüber #125285 */
+:root {
+  --blau: #186fb3; --kreis-aktiv: #2196f2;
+  --grund: #f7f8f9; --text: #23282d; --leise: #4b545d;
+  --kreis: #dce1e6; --ring: #fff; --schild: #23282d; --kasten: #e2e5e8; --fokus: #186fb3;
+  color-scheme: light;
+}
+/* Dunkel, wenn das Gerät so eingestellt ist und niemand den Schalter auf hell gestellt hat */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-thema="hell"]) {
+    --grund: #202327; --text: #eceef0; --leise: #b4bbc2;
+    --kreis: #606870; --ring: #7b848c; --schild: #3a4047; --kasten: #30353b; --fokus: #6bb8f7;
+    color-scheme: dark;
+  }
+}
+:root[data-thema="dunkel"] {
+  --grund: #202327; --text: #eceef0; --leise: #b4bbc2;
+  --kreis: #606870; --ring: #7b848c; --schild: #3a4047; --kasten: #30353b; --fokus: #6bb8f7;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--grund); color: var(--text); font: 400 18px/1.55 "Atkinson Hyperlegible", sans-serif; min-height: 100vh; overflow-x: hidden; }
+a { color: inherit; text-underline-offset: 4px; }
+h1, h2, h3 { font-family: "Pixelify Sans", sans-serif; font-weight: 400; line-height: 1.1; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--fokus); outline-offset: 4px; }
+.breite { width: min(1120px, 100% - 40px); margin-inline: auto; }
+
+/* Gestufte Ecken wie bei der Pickaxe im Logo */
+.name, .schild, .kasten, .anleitung li::before {
+  --p: 4px;
+  clip-path: polygon(0 calc(2*var(--p)), var(--p) calc(2*var(--p)), var(--p) var(--p), calc(2*var(--p)) var(--p), calc(2*var(--p)) 0,
+    calc(100% - 2*var(--p)) 0, calc(100% - 2*var(--p)) var(--p), calc(100% - var(--p)) var(--p), calc(100% - var(--p)) calc(2*var(--p)), 100% calc(2*var(--p)),
+    100% calc(100% - 2*var(--p)), calc(100% - var(--p)) calc(100% - 2*var(--p)), calc(100% - var(--p)) calc(100% - var(--p)), calc(100% - 2*var(--p)) calc(100% - var(--p)), calc(100% - 2*var(--p)) 100%,
+    calc(2*var(--p)) 100%, calc(2*var(--p)) calc(100% - var(--p)), var(--p) calc(100% - var(--p)), var(--p) calc(100% - 2*var(--p)), 0 calc(100% - 2*var(--p)));
+}
+
+/* Startseite: immer blau */
+.start { --fokus: #fff; background: var(--blau); color: #fff; }
+.start main { min-height: 100vh; display: grid; align-items: center; overflow: hidden; }
+.start .breite { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 72px; align-items: center; padding: 48px 0; }
+.logo { position: relative; }
+.logo img { position: relative; display: block; width: 100%; }
+/* Der Schatten der Pickaxe läuft über den Kreis hinaus */
+.logo::before { content: ""; position: absolute; left: 23.5%; top: 27.6%; width: 440.1%; height: 438.3%; background: #125285;
+  clip-path: polygon(11.11% 0, 100% 88.89%, 88.89% 100%, 0 11.11%); }
+.logo + div { position: relative; }
+.start h1 { font-size: clamp(44px, 6vw, 72px); }
+.start p { margin: 16px 0 34px; max-width: 42ch; font-size: 19px; }
+.start h2 { font-size: 24px; margin: 26px 0 12px; }
+.namen { display: flex; flex-wrap: wrap; gap: 12px; }
+.name { background: #fff; color: #0d3f68; text-decoration: none; font: 400 25px/1 "Pixelify Sans", sans-serif; padding: 15px 22px; }
+.name:hover { background: #d3eafd; }
+.name:focus-visible { outline: 0; background: #0d3f68; color: #fff; }
+.fuss { display: inline-block; margin-top: 34px; }
+
+/* Unterseiten: Kopfzeile blau, darunter hell oder dunkel */
+.kopf { --fokus: #fff; background: var(--blau); color: #fff; padding-bottom: 34px; }
+.leiste { display: flex; align-items: center; gap: 12px 26px; padding: 18px 0; flex-wrap: wrap; }
+.marke { display: flex; align-items: center; gap: 14px; font: 400 24px "Pixelify Sans", sans-serif; text-decoration: none; margin-right: auto; }
+.marke img { width: 56px; height: 56px; display: block; }
+.schalter { text-decoration: underline; text-underline-offset: 4px; padding: 8px 0; }
+.titel { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 40px; padding-top: 22px; }
+.titel h1 { font-size: clamp(44px, 8vw, 84px); overflow-wrap: anywhere; min-width: 0; }
+.titel p { max-width: 38ch; }
+
+.bereich { padding-top: 36px; }
+.bereich h2 { font-size: 34px; margin-bottom: 4px; }
+.bereich > p { color: var(--leise); margin-bottom: 24px; max-width: 66ch; }
+.raum { font-size: 44px; padding-top: 48px; overflow-wrap: anywhere; }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 34px 24px; }
+.ding { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0; text-align: center; min-width: 0; max-width: 100%; }
+.ding canvas { display: block; max-width: 100%; height: auto; }
+.rund { width: 184px; border-radius: 50%; background: var(--kreis); border: 2px solid var(--ring); }
+.schild { background: var(--schild); color: #fff; padding: 9px 16px; line-height: 1.3; font-size: 17px; max-width: 100%; overflow-wrap: anywhere; }
+.neben { font-size: 16px; margin-top: -6px; }
+.ding:focus-visible { outline-offset: 8px; }
+.ding:hover .rund, .ding.kopiert .rund { background: var(--kreis-aktiv); border-color: #fff; }
+.ding:hover .schild, .ding.kopiert .schild { background: var(--blau); }
+.set { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 30px 48px; align-items: center; margin-bottom: 44px; }
+.set .figuren { display: flex; flex-wrap: wrap; gap: 28px; align-items: end; }
+.set .items { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.set .rund { width: 132px; }
+.set .schild { font-size: 16px; padding: 9px 12px; }
+.bilder { display: flex; flex-wrap: wrap; gap: 36px 28px; align-items: end; }
+.zurueck { padding: 48px 0 64px; }
+
+.anleitung { max-width: 760px; padding-bottom: 20px; }
+.anleitung > p:first-child { padding-top: 34px; }
+.anleitung h2 { font-size: 32px; margin: 46px 0 14px; }
+.anleitung ol { padding: 0; list-style: none; counter-reset: n; display: grid; gap: 14px; }
+.anleitung li { counter-increment: n; display: grid; grid-template-columns: 44px 1fr; gap: 18px; align-items: start; }
+.anleitung li::before { content: counter(n); background: var(--blau); color: #fff; font: 400 24px/44px "Pixelify Sans", sans-serif; text-align: center; height: 44px; }
+.anleitung li > div { padding-top: 8px; }
+.kasten { background: var(--kasten); padding: 20px 26px; margin-top: 22px; }
+
+@media (max-width: 900px) {
+  .start .breite { grid-template-columns: 1fr; gap: 30px; padding: 28px 0 48px; }
+  .logo { width: min(300px, 76%); }
+  .set { grid-template-columns: 1fr; justify-items: center; }
+  .set .items { width: 100%; }
+}
+@media (max-width: 520px) {
+  .items, .set .items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 12px; }
+  .rund { width: 148px; }
+  .schild { font-size: 16px; padding: 9px 11px; }
+  .leiste { gap: 8px 12px; font-size: 16px; }
+  .marke { font-size: 18px; gap: 8px; }
+  .marke img { width: 40px; height: 40px; }
+}
