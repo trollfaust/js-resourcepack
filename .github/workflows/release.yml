@@ -1,0 +1,38 @@
+# Läuft nach dem Merge in main, wenn sich das fertige Pack geändert hat.
+# Erstellt ein Release mit js-resourcepack.zip, js-rp-datapack.zip und der Namensliste, die Nummer zählt hoch
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "pack/**"
+      - "datapack/**"
+  # Knopf „Run workflow“ auf GitHub, um von Hand ein Release zu erstellen
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Nie zwei Releases gleichzeitig, sonst bekämen beide dieselbe Nummer
+concurrency:
+  group: release
+
+jobs:
+  release:
+    name: Release erstellen
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pack prüfen und ZIPs packen
+        run: python3 build.py --pruefen
+      - name: Release erstellen
+        run: |
+          letzte=$(git ls-remote --tags origin | grep -oE 'refs/tags/v[0-9]+$' | grep -oE '[0-9]+$' | sort -n | tail -n 1 || true)
+          version="v$(( ${letzte:-0} + 1 ))"
+          gh release create "$version" build/js-resourcepack.zip build/js-rp-datapack.zip build/namen.txt \
+            --target "$GITHUB_SHA" --title "$version" --generate-notes

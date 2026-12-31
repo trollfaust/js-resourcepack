@@ -1,0 +1,46 @@
+# Läuft bei jedem Push auf dev:
+# 1. Prüft, ob pack/ und datapack/ zu src/ passen, also ob build.bat gelaufen ist
+# 2. Öffnet einen Pull Request nach main, falls es noch keinen gibt
+name: Prüfen und Pull Request
+
+on:
+  push:
+    branches:
+      - dev
+      - "claude/**"
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    name: Pack prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 build.py --pruefen
+
+  pull-request:
+    name: Pull Request öffnen
+    if: github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NACHRICHT: ${{ github.event.head_commit.message }}
+    steps:
+      - run: |
+          offen=$(gh pr list --head dev --base main --state open --json number --jq length)
+          neu=$(gh api "repos/$GH_REPO/compare/main...dev" --jq '.files | length')
+          if [ "$offen" != 0 ]; then
+            echo "Es gibt schon einen offenen Pull Request, der Push ist dort mit drin."
+          elif [ "$neu" = 0 ]; then
+            echo "dev und main sind gleich, es gibt nichts zu mergen."
+          else
+            gh pr create --head dev --base main \
+              --title "$(printf '%s\n' "$NACHRICHT" | head -n 1)" \
+              --body "Automatisch geöffnet. Nach dem Mergen entsteht ein Release, wenn sich \`pack/\` oder \`datapack/\` geändert hat."
+          fi
