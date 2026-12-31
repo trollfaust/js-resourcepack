@@ -1,0 +1,7 @@
+# Nur lokal: Blockbench-Projekte und Dateien von nanDeck
+/raw/
+
+# Nur lokal: ZIPs zum Testen, vom Skript erzeugt
+/build/
+
+__pycache__/
