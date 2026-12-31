@@ -6,8 +6,8 @@ Resourcepack für den privaten Minecraft Server Just-Survival.
 2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
 3. `build/js-resourcepack.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `build/js-rp-datapack.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
 
-4. `src/`, `pack/` und `datapack/` auf den Branch `dev` pushen. GitHub öffnet automatisch einen Pull Request und prüft, ob `build.bat` gelaufen ist
-5. Pull Request mergen. Hat sich das Pack geändert, erstellt GitHub ein Release mit der nächsten Nummer
+4. `src/`, `pack/`, `datapack/` und `site/` auf den Branch `dev` pushen. GitHub öffnet automatisch einen Pull Request und prüft, ob `build.bat` gelaufen ist
+5. Pull Request mergen. Hat sich das Pack geändert, erstellt GitHub ein Release mit der nächsten Nummer. Hat sich die Webseite geändert, geht sie neu online
 
 Gebraucht wird Python ab Version 3.11, sonst nichts.
 
@@ -53,16 +53,26 @@ Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Bl
 
 `stonecutter = true` in `config.toml` erzeugt für jedes Painting ein Rezept mit Vorschaubild.
 
+## Webseite
+Zeigt den Spielern alle Bilder und kopiert beim Anklicken den Namen. Lokal ansehen: `site/index.html` doppelklicken.
+
+- **Seiten:** Jeder Block `[[website.seite]]` in `config.toml` ist eine Seite mit Name, Gruppe und ihren Namespaces. Namespaces ohne Seite werden nicht gezeigt, das Skript weist darauf hin
+- **Verstecken:** einzelne Namen in `verstecken` eintragen. Ganz geheim sind sie nicht, weil das Repo öffentlich ist
+- **3D-Modelle** zeichnet die Webseite so, wie sie im Inventar aussehen. Ein eigenes Bild geht vor: `_wizard.png` neben `wizard.json`
+- **Aussehen und Texte** ändert man in `website/`, danach `build.bat` starten
+
 ## Ordner
 | Ordner oder Datei | Inhalt |
 | --- | --- |
 | `src/` | Eigene Dateien, nur hier wird gearbeitet |
 | `pack/` | Fertiges Resourcepack, nicht von Hand ändern |
 | `datapack/` | Fertiges Datapack für die Paintings, nicht von Hand ändern |
+| `site/` | Fertige Webseite, nicht von Hand ändern |
+| `website/` | Vorlagen für die Webseite |
 | `build/` | ZIPs zum Testen, nur lokal |
 | `raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
-| `config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter |
-| `.github/workflows/` | Abläufe auf GitHub: Prüfung, Pull Request und Release |
+| `config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter, Seiten der Webseite |
+| `.github/workflows/` | Abläufe auf GitHub: Prüfung, Pull Request, Release und Webseite |
 
 ## Im Spiel testen
 ```
