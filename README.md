@@ -4,9 +4,15 @@ Resourcepack für den privaten Minecraft Server Just-Survival.
 ## So geht es
 1. PNG oder Modell in `src/` ablegen
 2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
-3. `build/RP.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `build/DP.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
+3. `build/js-resourcepack.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `build/js-rp-datapack.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
+
+4. `src/`, `pack/` und `datapack/` auf den Branch `dev` pushen. GitHub öffnet automatisch einen Pull Request und prüft, ob `build.bat` gelaufen ist
+5. Pull Request mergen. Hat sich das Pack geändert, erstellt GitHub ein Release mit der nächsten Nummer
 
 Gebraucht wird Python ab Version 3.11, sonst nichts.
+
+- **Release macht Probleme:** im gemergten Pull Request auf „Revert“ klicken und mergen, dann entsteht ein neues Release mit dem alten Stand. Danach `main` wieder in `dev` holen
+- **Name fehlt:** Das Skript vergleicht mit dem letzten Release und fragt nach, bevor ein Name verschwindet. Ohne Nachfrage geht es mit `python build.py --ja`
 
 ## Namen
 In `items/`, `armor/` und `paintings/` ist der erste Ordner der Namespace, alles darunter gehört zum Namen:
@@ -43,7 +49,7 @@ Nur nötig für Chestplate, Leggings, Boots und Elytra oder für Helme in der no
 Größere Texturen gehen auch, solange das Seitenverhältnis stimmt.
 
 ## Paintings
-Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Block sind 16×16 Pixel oder ein Vielfaches davon sinnvoll. Titel und Namespace stehen im Spiel beim Item.
+Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Block sind 16×16 Pixel oder ein Vielfaches davon sinnvoll. Das Bild muss bis zum Rand gehen und darf nicht durchsichtig sein. Titel und Namespace stehen im Spiel beim Item.
 
 `stonecutter = true` in `config.toml` erzeugt für jedes Painting ein Rezept mit Vorschaubild.
 
@@ -56,6 +62,7 @@ Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Bl
 | `build/` | ZIPs zum Testen, nur lokal |
 | `raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
 | `config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter |
+| `.github/workflows/` | Abläufe auf GitHub: Prüfung, Pull Request und Release |
 
 ## Im Spiel testen
 ```
