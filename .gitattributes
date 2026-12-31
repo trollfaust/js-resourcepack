@@ -1,0 +1,4 @@
+# Gleiche Zeilenenden auf Windows und GitHub, sonst sehen unveränderte Dateien geändert aus
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary

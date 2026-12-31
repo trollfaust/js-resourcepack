@@ -1,0 +1,10 @@
+# Einstellungen für build.py
+
+[pack]
+# Text, der im Spiel in der Liste der Resourcepacks steht
+beschreibung = "Just Survival"
+
+# Format-Nummer für Resourcepacks. Jede Minecraft-Version hat ihre eigene,
+# bei einem Update also hier anpassen. 26.4 und 26.4.1 haben 104.
+# Liste: https://minecraft.wiki/w/Pack_format
+format = 104

@@ -1,0 +1,345 @@
+"""Baut aus den Dateien in src/ das fertige Resourcepack.
+
+Ablauf:
+  1. src/items/ einlesen und alles prüfen
+  2. Bei Fehlern: alle auflisten und abbrechen, das alte Pack bleibt unverändert
+  3. Sonst: pack/ aktualisieren und build/RP.zip packen
+
+Pro Item entstehen drei Teile:
+  textures/item/...  das Bild
+  models/item/...    die Form und welches Bild sie benutzt
+  items/...          verbindet den Namen im Spiel mit dem Modell
+"""
+
+import json
+import re
+import struct
+import sys
+import zipfile
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.exit("Python ist zu alt. Es wird mindestens Version 3.11 gebraucht.")
+
+ROOT = Path(__file__).resolve().parent
+ITEMS = ROOT / "src" / "items"
+PACK = ROOT / "pack"
+ZIP = ROOT / "build" / "RP.zip"
+
+ERLAUBT = re.compile(r"[a-z0-9_.-]+")
+MAX_NAME = 50  # So viele Zeichen passen im Anvil in das Namensfeld
+VORLAGE = "_template"
+GEMEINSAM = "_shared"
+
+fehler: list[str] = []
+warnungen: list[str] = []
+
+
+def kurz(pfad: Path) -> str:
+    """Pfad ab src/, so wie man ihn im Explorer sieht."""
+    return pfad.relative_to(ROOT).as_posix()
+
+
+def als_json(daten) -> bytes:
+    return (json.dumps(daten, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+# ---------------------------------------------------------------- Einlesen
+
+
+def lies_config() -> dict:
+    try:
+        pack = tomllib.loads((ROOT / "config.toml").read_text("utf-8-sig"))["pack"]
+        if type(pack["format"]) is not int or not isinstance(pack["beschreibung"], str):
+            raise ValueError("format muss eine ganze Zahl sein, beschreibung ein Text")
+        return pack
+    except FileNotFoundError:
+        fehler.append("config.toml fehlt")
+    except KeyError as e:
+        fehler.append(f"config.toml: Eintrag {e} fehlt")
+    except ValueError as e:
+        fehler.append(f"config.toml: {e}")
+    return {}
+
+
+def lies_json(pfad: Path) -> dict | None:
+    try:
+        daten = json.loads(pfad.read_text("utf-8-sig"))
+    except json.JSONDecodeError as e:
+        fehler.append(f"{kurz(pfad)}: JSON ist kaputt (Zeile {e.lineno}: {e.msg})")
+        return None
+    except UnicodeDecodeError:
+        fehler.append(f"{kurz(pfad)}: JSON ist kaputt (kein UTF-8)")
+        return None
+    if not isinstance(daten, dict) or not isinstance(daten.get("textures", {}), dict):
+        fehler.append(f"{kurz(pfad)}: Ist kein Modell für Items")
+        return None
+    return daten
+
+
+def pruefe_png(pfad: Path) -> None:
+    kopf = pfad.read_bytes()[:24]
+    if len(kopf) < 24 or kopf[:8] != b"\x89PNG\r\n\x1a\n" or kopf[12:16] != b"IHDR":
+        fehler.append(f"{kurz(pfad)}: Ist keine gültige PNG-Datei")
+        return
+    breite, hoehe = struct.unpack(">II", kopf[16:24])
+    if breite % 16 or hoehe % 16:
+        warnungen.append(f"{kurz(pfad)}: Maße {breite}×{hoehe} sind nicht durch 16 teilbar")
+
+
+# ------------------------------------------------------------------ Bauen
+
+
+class Bau:
+    """Sammelt das fertige Pack im Speicher. Geschrieben wird erst ganz am Ende."""
+
+    def __init__(self):
+        self.dateien: dict[str, bytes] = {}
+        self.namen: list[str] = []
+        self.benutzt: set[Path] = set()
+
+    # -- Namen ----------------------------------------------------------
+
+    @staticmethod
+    def teile(pfad: Path) -> tuple[str, str]:
+        """src/items/gv/icons/coin.png -> ("gv", "icons/coin")"""
+        ns, *rest = pfad.relative_to(ITEMS).with_suffix("").parts
+        return ns, "/".join(rest)
+
+    def item(self, pfad: Path, modell: dict) -> None:
+        ns, name = self.teile(pfad)
+        voll = f"{ns}:{name}"
+        if len(voll) > MAX_NAME:
+            warnungen.append(f"{voll}: Name hat {len(voll)} Zeichen, im Anvil passen nur {MAX_NAME}")
+        self.dateien[f"assets/{ns}/models/item/{name}.json"] = als_json(modell)
+        self.dateien[f"assets/{ns}/items/{name}.json"] = als_json(
+            {"model": {"type": "minecraft:model", "model": f"{ns}:item/{name}"}}
+        )
+        self.namen.append(voll)
+
+    # -- Texturen -------------------------------------------------------
+
+    def textur(self, png: Path) -> str:
+        """Nimmt die PNG ins Pack auf und gibt ihren Namen für Modelle zurück."""
+        ns, name = self.teile(png)
+        if png not in self.benutzt:
+            self.benutzt.add(png)
+            ziel = f"assets/{ns}/textures/item/{name}.png"
+            self.dateien[ziel] = png.read_bytes()
+            animation = png.with_name(png.name + ".mcmeta")
+            if animation.is_file():
+                self.dateien[ziel + ".mcmeta"] = animation.read_bytes()
+        return f"{ns}:item/{name}"
+
+    @staticmethod
+    def suche(modell: Path, name: str) -> Path | None:
+        """Erst neben dem Modell, dann in _shared, dann Ordner für Ordner nach oben."""
+        ordner = modell.parent
+        kandidaten = [ordner / f"{name}.png"]
+        while ordner != ITEMS:
+            kandidaten.append(ordner / GEMEINSAM / f"{name}.png")
+            ordner = ordner.parent
+        return next((k for k in kandidaten if k.is_file()), None)
+
+    def setze_texturen(self, pfad: Path, modell: dict, vorlage: bool = False) -> list[str]:
+        """Trägt die richtigen Texturpfade ein. Bei Vorlagen bleibt der Platz für das
+        Bild frei, zurück kommen die Schlüssel, die jede Karte selbst füllt."""
+        texturen, frei = modell.get("textures", {}), []
+        for schluessel, wert in list(texturen.items()):
+            pfad_alt = wert.get("sprite") if isinstance(wert, dict) else wert
+            if not isinstance(pfad_alt, str):
+                fehler.append(f"{kurz(pfad)}: Textur „{schluessel}“ ist ungültig")
+                continue
+            if pfad_alt.startswith("#"):
+                continue  # Verweist auf einen anderen Eintrag im selben Modell
+            name = re.split(r"[/:\\]", pfad_alt)[-1].removesuffix(".png")
+            if vorlage and name == VORLAGE:
+                frei.append(schluessel)
+                del texturen[schluessel]
+                continue
+            png = self.suche(pfad, name)
+            if png:
+                neu = self.textur(png)
+                texturen[schluessel] = {**wert, "sprite": neu} if isinstance(wert, dict) else neu
+            elif not pfad_alt.startswith("minecraft:"):  # minecraft: = Textur aus dem Spiel
+                fehler.append(f"{kurz(pfad)}: Textur „{name}.png“ fehlt")
+        return frei
+
+    # -- Modelle --------------------------------------------------------
+
+    @staticmethod
+    def pruefe_modell(pfad: Path, modell: dict) -> None:
+        bekannt = {f"#{k}" for k in modell.get("textures", {})}
+        elemente = modell.get("elements", [])
+        if not elemente and "parent" not in modell:
+            fehler.append(f"{kurz(pfad)}: Modell ist leer")
+        ohne_textur, zu_gross = set(), False
+        for element in elemente:
+            for flaeche in element.get("faces", {}).values():
+                verweis = flaeche.get("texture", "")
+                if "#" + verweis.lstrip("#") not in bekannt:
+                    ohne_textur.add(verweis or "leer")
+            ecken = [*element.get("from", []), *element.get("to", [])]
+            zu_gross |= any(not -16 <= wert <= 32 for wert in ecken)
+        if ohne_textur and "parent" not in modell:
+            fehler.append(f"{kurz(pfad)}: Flächen ohne Textur ({', '.join(sorted(ohne_textur))})")
+        if zu_gross:
+            fehler.append(f"{kurz(pfad)}: Modell ist zu groß, erlaubt sind Positionen von -16 bis 32")
+
+    def lade_modell(self, pfad: Path) -> dict | None:
+        modell = lies_json(pfad)
+        if modell is None:
+            return None
+        self.pruefe_modell(pfad, modell)
+        modell.pop("groups", None)  # Ordner aus Blockbench, im Spiel ohne Bedeutung
+        return modell
+
+    # -- Alles zusammen -------------------------------------------------
+
+    def baue_items(self) -> None:
+        pngs, modelle = [], []
+        for pfad in sorted(ITEMS.rglob("*")) if ITEMS.is_dir() else []:
+            if pfad.is_dir() or pfad.name in ("Thumbs.db", "desktop.ini", ".DS_Store", ".gitkeep"):
+                continue
+            if pfad.name.lower().endswith(".png.mcmeta"):
+                if not pfad.with_suffix("").is_file():
+                    warnungen.append(f"{kurz(pfad)}: Passende PNG fehlt")
+                continue
+            if pfad.suffix.lower() not in (".png", ".json"):
+                warnungen.append(f"{kurz(pfad)}: Wird nicht benutzt, hier gehören nur PNG und JSON hin")
+                continue
+            teile = pfad.relative_to(ITEMS).parts
+            if len(teile) < 2:
+                fehler.append(f"{kurz(pfad)}: Muss in einem Ordner liegen, der erste Ordner ist der Namespace")
+                continue
+            falsch = [t for t in teile if not ERLAUBT.fullmatch(t)]
+            if falsch:
+                fehler.append(
+                    f"{kurz(pfad)}: „{falsch[0]}“ ist als Name nicht erlaubt. "
+                    "Nur Kleinbuchstaben, Zahlen, _ - und ."
+                )
+                continue
+            if teile[0] in ("minecraft", "realms") or teile[0].startswith("."):
+                fehler.append(f"{kurz(pfad)}: „{teile[0]}“ darf kein Namespace sein")
+                continue
+            if pfad.suffix == ".png":
+                pruefe_png(pfad)
+                pngs.append(pfad)
+            else:
+                modelle.append(pfad)
+
+        # 1. Eigene Modelle. Danach steht fest, welche PNGs nur Texturen sind
+        vorlagen: dict[Path, tuple[str, list[str]]] = {}
+        for pfad in modelle:
+            modell = self.lade_modell(pfad)
+            if pfad.stem == VORLAGE:
+                if modell is None:
+                    vorlagen[pfad.parent] = ("", [])
+                    continue
+                frei = self.setze_texturen(pfad, modell, vorlage=True)
+                if not frei:
+                    fehler.append(f"{kurz(pfad)}: Benutzt die Textur „{VORLAGE}.png“ nicht, sie ist der Platzhalter")
+                ns, name = self.teile(pfad)
+                self.dateien[f"assets/{ns}/models/item/{name}.json"] = als_json(modell)
+                vorlagen[pfad.parent] = (f"{ns}:item/{name}", frei)
+            elif pfad.name.startswith("_"):
+                warnungen.append(f"{kurz(pfad)}: Wird nicht benutzt")
+            elif modell is not None:
+                self.setze_texturen(pfad, modell)
+                self.item(pfad, modell)
+
+        # 2. Übrige PNGs: flache Items oder Karten mit Vorlage
+        eigene = {pfad.with_suffix("") for pfad in modelle}
+        for png in pngs:
+            if png in self.benutzt:
+                continue
+            versteckt = any(t.startswith("_") for t in png.relative_to(ITEMS).parts[1:])
+            if versteckt or png.with_suffix("") in eigene:
+                vorschau = png.with_name(png.name.removeprefix("_")).with_suffix("")
+                ist_vorschau = png.name.startswith("_") and vorschau in eigene
+                ist_vorlage = png.stem == VORLAGE and png.parent in vorlagen
+                if not (ist_vorschau or ist_vorlage):
+                    warnungen.append(f"{kurz(png)}: Textur wird nicht verwendet")
+                continue
+            ordner = png.parent
+            while ordner != ITEMS and ordner not in vorlagen:
+                ordner = ordner.parent
+            bild = self.textur(png)
+            if ordner in vorlagen:
+                parent, frei = vorlagen[ordner]
+                self.item(png, {"parent": parent, "textures": {k: bild for k in frei}})
+            else:
+                self.item(png, {"parent": "minecraft:item/generated", "textures": {"layer0": bild}})
+
+
+# -------------------------------------------------------------- Schreiben
+
+
+def schreibe_pack(dateien: dict[str, bytes]) -> int:
+    """Schreibt nur, was sich geändert hat, und löscht, was nicht mehr dazugehört."""
+    geaendert = 0
+    for name, inhalt in dateien.items():
+        ziel = PACK / name
+        if not ziel.is_file() or ziel.read_bytes() != inhalt:
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            ziel.write_bytes(inhalt)
+            geaendert += 1
+    for alt in sorted(PACK.rglob("*"), reverse=True):
+        if alt.is_dir():
+            if not any(alt.iterdir()):
+                alt.rmdir()
+        elif alt.relative_to(PACK).as_posix() not in dateien:
+            alt.unlink()
+            geaendert += 1
+    return geaendert
+
+
+def schreibe_zip(dateien: dict[str, bytes]) -> None:
+    """Festes Datum und feste Reihenfolge: Gleicher Inhalt ergibt immer die gleiche ZIP."""
+    ZIP.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in sorted(dateien):
+            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(info, dateien[name])
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    config = lies_config()
+    bau = Bau()
+    bau.baue_items()
+
+    if warnungen:
+        print(f"Warnungen ({len(warnungen)}):")
+        print(*(f"  - {w}" for w in warnungen), sep="\n", end="\n\n")
+    if fehler:
+        print(f"Fehler ({len(fehler)}):")
+        print(*(f"  - {f}" for f in fehler), sep="\n", end="\n\n")
+        print("Es wurde nichts gebaut, das bisherige Pack ist unverändert.")
+        return 1
+    if not bau.namen:
+        print("In src/items/ liegt noch nichts. Es wurde nichts gebaut.")
+        return 1
+
+    nummer = config["format"]
+    bau.dateien["pack.mcmeta"] = als_json(
+        {"pack": {"description": config["beschreibung"], "min_format": nummer, "max_format": nummer}}
+    )
+    try:
+        geaendert = schreibe_pack(bau.dateien)
+        schreibe_zip(bau.dateien)
+    except PermissionError as e:
+        print(f"Kein Zugriff auf {e.filename}. Ist die Datei noch in einem anderen Programm offen?")
+        return 1
+
+    print(f"Items ({len(bau.namen)}):")
+    print(*(f"  {n}" for n in sorted(bau.namen)), sep="\n", end="\n\n")
+    print(f"Fertig. {geaendert} Dateien in pack/ geändert, zum Testen: build/RP.zip")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
