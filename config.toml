@@ -17,6 +17,17 @@ format_datapack = 129
 # mit kleinem Vorschaubild. false: keine Rezepte
 stonecutter = true
 
+[website]
+# Diese Namen zeigt die Webseite nicht, z. B. ["gv:icons/coin"]. Im Pack sind sie trotzdem
+verstecken = []
+
+# Jede Seite bekommt einen Block. Auf der Startseite stehen Gruppen und Seiten in dieser
+# Reihenfolge. Namespaces ohne Seite zeigt die Webseite nicht
+[[website.seite]]
+name = "Trollfaust"
+gruppe = "Spieler"
+namespaces = ["gv"]
+
 [github]
 # Hier liegt das letzte Release, mit dem build.py die Namen vergleicht
 repo = "trollfaust/js-resourcepack"
