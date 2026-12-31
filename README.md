@@ -19,7 +19,7 @@ In `items/`, `armor/` und `paintings/` ist der erste Ordner der Namespace, alles
 | `src/paintings/anna/sunset_2x1.png` | `anna:sunset`, 2 Blöcke breit und 1 hoch |
 
 - Erlaubt sind nur Kleinbuchstaben, Zahlen, `_`, `-` und `.`
-- Nachträglich nichts umbenennen oder verschieben, sonst verlieren fertige Items ihr Modell
+- Nachträglich möglichst nichts umbenennen oder verschieben, sonst verlieren fertige Items ihr Modell
 
 ## Items
 - **Flaches Item:** nur eine PNG
