@@ -16,3 +16,7 @@ format_datapack = 129
 # true: Das Datapack enthält für jedes Painting ein eigenes Rezept für den Stonecutter,
 # mit kleinem Vorschaubild. false: keine Rezepte
 stonecutter = true
+
+[github]
+# Hier liegt das letzte Release, mit dem build.py die Namen vergleicht
+repo = "trollfaust/js-resourcepack"
