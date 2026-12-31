@@ -8,3 +8,11 @@ beschreibung = "Just Survival"
 # bei einem Update also hier anpassen. 26.4 und 26.4.1 haben 104.
 # Liste: https://minecraft.wiki/w/Pack_format
 format = 104
+
+# Dasselbe für Datapacks, 26.4 und 26.4.1 haben 129
+format_datapack = 129
+
+[paintings]
+# true: Das Datapack enthält für jedes Painting ein eigenes Rezept für den Stonecutter,
+# mit kleinem Vorschaubild. false: keine Rezepte
+stonecutter = false
