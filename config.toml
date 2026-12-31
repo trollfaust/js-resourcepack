@@ -15,4 +15,4 @@ format_datapack = 129
 [paintings]
 # true: Das Datapack enthält für jedes Painting ein eigenes Rezept für den Stonecutter,
 # mit kleinem Vorschaubild. false: keine Rezepte
-stonecutter = false
+stonecutter = true
