@@ -2,19 +2,21 @@
 Resourcepack für den privaten Minecraft Server Just-Survival.
 
 ## So geht es
-1. PNG oder Modell in `src/items/` ablegen
+1. PNG oder Modell in `src/` ablegen
 2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
-3. `build/RP.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen
+3. `build/RP.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `build/DP.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
 
 Gebraucht wird Python ab Version 3.11, sonst nichts.
 
 ## Namen
-Der erste Ordner ist der Namespace, alles darunter gehört zum Namen:
+In `items/`, `armor/` und `paintings/` ist der erste Ordner der Namespace, alles darunter gehört zum Namen:
 
 | Datei | Name im Spiel |
 | --- | --- |
 | `src/items/gv/icons/coin.png` | `gv:icons/coin` |
 | `src/items/gv/trophies/phase_trophy.json` | `gv:trophies/phase_trophy` |
+| `src/armor/anna/knight/` | `anna:knight` |
+| `src/paintings/anna/sunset_2x1.png` | `anna:sunset`, 2 Blöcke breit und 1 hoch |
 
 - Erlaubt sind nur Kleinbuchstaben, Zahlen, `_`, `-` und `.`
 - Nachträglich nichts umbenennen oder verschieben, sonst verlieren fertige Items ihr Modell
@@ -25,16 +27,41 @@ Der erste Ordner ist der Namespace, alles darunter gehört zum Namen:
 - **Viele Bilder, ein Modell:** Modell als `_template.json` mit der Textur `_template.png` ablegen. Jede andere PNG im Ordner und in Unterordnern bekommt dieses Modell mit ihrem eigenen Bild
 - **Eine Textur für mehrere Modelle:** in einen Ordner `_shared` legen
 
+- **Hut oder Helm:** ein normales Item. In ModelApplier danach mit SlotApplier den Head-Slot zuweisen. Wie es auf dem Kopf sitzt, steht in Blockbench unter Display → Head
+
+## Armor und Elytra
+Nur nötig für Chestplate, Leggings, Boots und Elytra oder für Helme in der normalen Helm-Form. Ein Ordner pro Set, jede Datei ist optional, eine zum Tragen muss dabei sein:
+
+| Datei | Wofür | Größe |
+| --- | --- | --- |
+| `humanoid.png` | Helmet, Chestplate und Boots getragen | 64×32 |
+| `humanoid_leggings.png` | Leggings getragen | 64×32 |
+| `humanoid_baby.png` | Getragen von Baby-Mobs, z. B. Baby Zombies | 64×64 |
+| `wings.png` | Elytra getragen | 64×32 |
+| `helmet.png`, `chestplate.png`, `leggings.png`, `boots.png`, `elytra.png` | Eigenes Icon, wird z. B. `anna:knight_helmet` | 16×16 |
+
+Größere Texturen gehen auch, solange das Seitenverhältnis stimmt.
+
+## Paintings
+Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Block sind 16×16 Pixel oder ein Vielfaches davon sinnvoll. Titel und Namespace stehen im Spiel beim Item.
+
+`stonecutter = true` in `config.toml` erzeugt für jedes Painting ein Rezept mit Vorschaubild.
+
 ## Ordner
 | Ordner oder Datei | Inhalt |
 | --- | --- |
 | `src/` | Eigene Dateien, nur hier wird gearbeitet |
 | `pack/` | Fertiges Resourcepack, nicht von Hand ändern |
-| `build/` | ZIP zum Testen, nur lokal |
+| `datapack/` | Fertiges Datapack für die Paintings, nicht von Hand ändern |
+| `build/` | ZIPs zum Testen, nur lokal |
 | `raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
-| `config.toml` | Beschreibung und Format-Nummer für die Minecraft-Version |
+| `config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter |
 
 ## Im Spiel testen
 ```
 /give @s minecraft:paper[minecraft:item_model="gv:icons/coin"]
+/give @s minecraft:diamond_helmet[minecraft:item_model="gv:trophies/phase_trophy",minecraft:equippable={slot:"head"}]
+/give @s minecraft:diamond_chestplate[minecraft:equippable={slot:"chest",asset_id:"anna:knight"}]
+/give @s minecraft:elytra[minecraft:equippable={slot:"chest",asset_id:"anna:dragon",damage_on_hurt:false}]
+/give @s minecraft:painting[minecraft:painting/variant="anna:sunset"]
 ```
