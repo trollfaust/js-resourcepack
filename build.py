@@ -3,7 +3,7 @@
 Ablauf:
   1. src/items/, src/armor/ und src/paintings/ einlesen und alles prüfen
   2. Bei Fehlern: alle auflisten und abbrechen, der alte Stand bleibt unverändert
-  3. Sonst: pack/ und datapack/ aktualisieren, build/RP.zip und build/DP.zip packen
+  3. Sonst: pack/ und datapack/ aktualisieren, build/js-resourcepack.zip und build/js-rp-datapack.zip packen
 
 Item:      textures/item/...  das Bild
            models/item/...    die Form und welches Bild sie benutzt
@@ -596,8 +596,8 @@ def main() -> int:
         return 1
     try:
         geaendert = 0 if pruefen else schreibe_pack(PACK, bau.dateien) + schreibe_pack(DATAPACK, bau.daten)
-        schreibe_zip(BUILD / "RP.zip", bau.dateien)
-        schreibe_zip(BUILD / "DP.zip", bau.daten)
+        schreibe_zip(BUILD / "js-resourcepack.zip", bau.dateien)
+        schreibe_zip(BUILD / "js-rp-datapack.zip", bau.daten)
         (BUILD / "namen.txt").write_bytes(("\n".join(liste) + "\n").encode("utf-8"))
     except PermissionError as e:
         print(f"Kein Zugriff auf {e.filename}. Ist die Datei noch in einem anderen Programm offen?")
@@ -610,7 +610,7 @@ def main() -> int:
     if pruefen:
         print("Alles in Ordnung, pack/ und datapack/ passen zu src/.")
         return 0
-    print(f"Fertig. {geaendert} Dateien geändert, zum Testen: build/RP.zip und build/DP.zip")
+    print(f"Fertig. {geaendert} Dateien geändert, zum Testen: build/js-resourcepack.zip und build/js-rp-datapack.zip")
     return 0
 
 
