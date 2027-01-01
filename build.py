@@ -2,7 +2,7 @@
 Paintings und die Webseite. Gestartet wird es mit resourcepack-werkstatt/build.bat.
 
 Ablauf:
-  1. 1-items/, 2-paintings/ und 3-armor/ einlesen und alles prüfen
+  1. 1-items/, 2-paintings/, 3-armor/ und 4-overrides/ einlesen und alles prüfen
   2. Bei Fehlern: alle auflisten und abbrechen, der alte Stand bleibt unverändert
   3. Sonst: pack/, datapack/ und site/ aktualisieren und die ZIPs in 7-build/ packen
 
@@ -13,6 +13,7 @@ Armor:     textures/entity/equipment/<Ebene>/...  die Texturen
            equipment/...      sagt, welche Textur auf welche Ebene kommt
 Painting:  textures/painting/...  das Bild
            painting_variant/...   die Größe in Blöcken (liegt im Datapack)
+Overrides: werden unverändert ins Resourcepack kopiert, z. B. Sounds und Texte
 Webseite:  site/...  aus den Vorlagen in website/, welche Seiten es gibt, steht in config.toml
 
 Optionen:
@@ -45,6 +46,7 @@ WERKSTATT = ROOT / "resourcepack-werkstatt"
 ITEMS = WERKSTATT / "1-items"
 PAINTINGS = WERKSTATT / "2-paintings"
 ARMOR = WERKSTATT / "3-armor"
+OVERRIDES = WERKSTATT / "4-overrides"
 RAW = WERKSTATT / "6-raw"
 BUILD = WERKSTATT / "7-build"
 
@@ -64,6 +66,10 @@ IGNORIERT = ("Thumbs.db", "desktop.ini", ".DS_Store", ".gitkeep")
 # Ebenen der getragenen Armor, so heißen sie auch in Minecraft. Dahinter Breite : Höhe
 EBENEN = {"humanoid": 2, "humanoid_leggings": 2, "humanoid_baby": 1, "wings": 2}
 ICONS = ("helmet", "chestplate", "leggings", "boots", "elytra")
+
+# Gehören nicht ins Pack, auch wenn sie in 4-overrides/ liegen
+ROHDATEIEN = (".bbmodel", ".psd", ".xcf", ".kra", ".pdn", ".ase", ".aseprite", ".aup3")
+FALSCHER_SOUND = (".mp3", ".wav", ".flac", ".m4a")
 
 fehler: list[str] = []
 warnungen: list[str] = []
@@ -526,6 +532,73 @@ class Bau:
             }
         )
 
+    def baue_overrides(self) -> int:
+        """Übernimmt alles unverändert. Geprüft wird nur, was Minecraft sonst ohne
+        verständliche Meldung ignoriert. Muss nach allem anderen laufen."""
+        anzahl = 0
+        for pfad in sorted(OVERRIDES.rglob("*")) if OVERRIDES.is_dir() else []:
+            if pfad.is_dir() or pfad.name in IGNORIERT:
+                continue
+            ziel, endung = pfad.relative_to(OVERRIDES).as_posix(), pfad.suffix.lower()
+            teile = ziel.split("/")
+            if endung in ROHDATEIEN:
+                warnungen.append(f"{kurz(pfad)}: Kommt nicht ins Pack, Rohdateien gehören nach 6-raw/")
+                continue
+            if ziel == "pack.mcmeta":
+                fehler.append(f"{kurz(pfad)}: Die Datei erzeugt das Skript selbst, Einstellungen dazu stehen in config.toml")
+                continue
+            if ziel != "pack.png" and (teile[0] != "assets" or len(teile) < 3):
+                fehler.append(f"{kurz(pfad)}: Muss in assets/<Namespace>/ liegen, z. B. 4-overrides/assets/minecraft/lang/de_de.json")
+                continue
+            if falsch := [t for t in teile if not ERLAUBT.fullmatch(t)]:
+                fehler.append(
+                    f"{kurz(pfad)}: „{falsch[0]}“ ist als Name nicht erlaubt. "
+                    "Nur Kleinbuchstaben, Zahlen, _ - und ."
+                )
+                continue
+            if ziel in self.dateien:
+                fehler.append(f"{kurz(pfad)}: Diese Datei erzeugt das Skript schon aus 1-items/, 2-paintings/ oder 3-armor/")
+                continue
+            inhalt = pfad.read_bytes()
+            if endung in FALSCHER_SOUND:
+                fehler.append(f"{kurz(pfad)}: Minecraft spielt nur Sounds im Format .ogg ab")
+            elif endung == ".ogg" and not (inhalt[:4] == b"OggS" and b"\x01vorbis" in inhalt[:64]):
+                fehler.append(f"{kurz(pfad)}: Ist kein Ogg Vorbis, bitte neu exportieren. Umbenennen reicht nicht")
+            elif endung == ".png" and inhalt[:8] != b"\x89PNG\r\n\x1a\n":
+                fehler.append(f"{kurz(pfad)}: Ist keine gültige PNG-Datei")
+            elif endung in (".json", ".mcmeta"):
+                try:
+                    json.loads(inhalt.decode("utf-8"))
+                except json.JSONDecodeError as e:
+                    fehler.append(f"{kurz(pfad)}: JSON ist kaputt (Zeile {e.lineno}: {e.msg})")
+                except UnicodeDecodeError:
+                    fehler.append(f"{kurz(pfad)}: JSON ist kaputt (kein UTF-8)")
+            self.dateien[ziel] = inhalt
+            anzahl += 1
+        self.pruefe_sounds()
+        return anzahl
+
+    def pruefe_sounds(self) -> None:
+        """Steht in einer sounds.json ein eigener Sound, den es nicht gibt?"""
+        for pfad in sorted(OVERRIDES.glob("assets/*/sounds.json")):
+            try:
+                ereignisse = json.loads(pfad.read_text("utf-8"))
+                sounds = [s for e in ereignisse.values() for s in e.get("sounds", [])]
+                namen = {s if isinstance(s, str) else s["name"] for s in sounds if isinstance(s, str) or s.get("type") != "event"}
+            except ValueError:
+                continue  # Schon als kaputt gemeldet
+            except (AttributeError, KeyError, TypeError):
+                fehler.append(f"{kurz(pfad)}: Der Aufbau stimmt nicht")
+                continue
+            eigener = pfad.parent.name
+            for name in sorted(namen):
+                # Ohne Namespace meint Minecraft immer seinen eigenen, auch in gv/sounds.json
+                ns, _, rest = name.rpartition(":")
+                if ns not in ("", "minecraft") and f"assets/{ns}/sounds/{rest}.ogg" not in self.dateien:
+                    fehler.append(f"{kurz(pfad)}: Sound „{name}“ fehlt, erwartet wird assets/{ns}/sounds/{rest}.ogg")
+                elif not ns and eigener != "minecraft" and f"assets/{eigener}/sounds/{rest}.ogg" in self.dateien:
+                    fehler.append(f"{kurz(pfad)}: Bei „{name}“ fehlt der Namespace, richtig ist „{eigener}:{name}“")
+
 
 # --------------------------------------------------------------- Webseite
 
@@ -734,13 +807,14 @@ def main() -> int:
         return 1
     pruefen = "--pruefen" in optionen
     if not pruefen:
-        for ordner in (ITEMS, PAINTINGS, ARMOR, RAW, BUILD):
+        for ordner in (ITEMS, PAINTINGS, ARMOR, OVERRIDES, RAW, BUILD):
             ordner.mkdir(exist_ok=True)  # Leere Ordner speichert Git nicht
     config = lies_config()
     bau = Bau()
     bau.baue_items()
     bau.baue_armor()
     bau.baue_paintings(config.get("paintings", {}).get("stonecutter", False))
+    overrides = bau.baue_overrides()
     website = Website(bau, config.get("website", {}))
     if not fehler:
         website.baue()
@@ -753,8 +827,8 @@ def main() -> int:
         print(*(f"  - {f}" for f in fehler), sep="\n", end="\n\n")
         print("Es wurde nichts gebaut, der bisherige Stand ist unverändert.")
         return 1
-    if not any(bau.namen.values()):
-        print("In 1-items/, 2-paintings/ und 3-armor/ liegt noch nichts. Es wurde nichts gebaut.")
+    if not any(bau.namen.values()) and not overrides:
+        print("In 1-items/, 2-paintings/, 3-armor/ und 4-overrides/ liegt noch nichts. Es wurde nichts gebaut.")
         return 1
 
     pack = config["pack"]
@@ -794,6 +868,8 @@ def main() -> int:
         if namen:
             print(f"{art} ({len(namen)}):")
             print(*(f"  {n}" for n in sorted(namen)), sep="\n", end="\n\n")
+    if overrides:
+        print(f"Overrides: {overrides} {'Datei' if overrides == 1 else 'Dateien'} übernommen\n")
     if pruefen:
         print("Alles in Ordnung, pack/, datapack/ und site/ sind aktuell.")
         return 0
