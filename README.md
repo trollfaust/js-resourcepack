@@ -4,7 +4,7 @@ Resourcepack für den privaten Minecraft Server Just-Survival.
 ## So geht es
 Alles, womit man direkt arbeitet, liegt in `resourcepack-werkstatt/`.
 
-1. PNG oder Modell in `1-items/`, `2-paintings/` oder `3-armor/` ablegen
+1. PNG oder Modell in `1-items/`, `2-paintings/` oder `3-armor/` ablegen, alles andere in `4-overrides/`
 2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
 3. `7-build/js-resourcepack.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `7-build/js-rp-datapack.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
 
@@ -55,6 +55,20 @@ Die Größe in Blöcken steht am Ende des Namens, möglich sind 1 bis 16. Pro Bl
 
 `stonecutter = true` in `config.toml` erzeugt für jedes Painting ein Rezept mit Vorschaubild.
 
+## Overrides
+Für alles, was kein Item, Painting oder Armor ist, z. B. Sounds, Texte oder geänderte Texturen aus Minecraft. Der Inhalt von `4-overrides/` kommt unverändert ins Resourcepack, der Aufbau ist also wie in jedem Resourcepack:
+
+| Datei | Wofür |
+| --- | --- |
+| `assets/gv/sounds/boom.ogg` | Eigener Sound, nur Ogg Vorbis |
+| `assets/gv/sounds.json` | Meldet die Sounds an: `{"boom": {"sounds": ["gv:boom"]}}`. Im Spiel: `/playsound gv:boom master @s` |
+| `assets/minecraft/lang/de_de.json`, `en_us.json` | Texte ändern, nur die geänderten Zeilen. Jede Sprache braucht ihre eigene Datei |
+| `assets/minecraft/textures/...` | Ersetzt die Textur aus Minecraft für alle |
+| `pack.png` | Bild in der Liste der Resourcepacks |
+
+- Auf der Webseite und in der Namensliste taucht davon nichts auf
+- Erzeugt das Skript dieselbe Datei schon selbst, gibt es einen Fehler
+
 ## Webseite
 Zeigt den Spielern alle Bilder und kopiert beim Anklicken den Namen. Lokal ansehen: `site/index.html` doppelklicken.
 
@@ -68,6 +82,7 @@ Zeigt den Spielern alle Bilder und kopiert beim Anklicken den Namen. Lokal anseh
 | --- | --- |
 | `resourcepack-werkstatt/` | Eigene Dateien, nur hier wird gearbeitet |
 | `resourcepack-werkstatt/1-items/`, `2-paintings/`, `3-armor/` | Bilder und Modelle |
+| `resourcepack-werkstatt/4-overrides/` | Sounds, Texte und anderes, kommt unverändert ins Resourcepack |
 | `resourcepack-werkstatt/6-raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
 | `resourcepack-werkstatt/7-build/` | ZIPs zum Testen, nur lokal |
 | `resourcepack-werkstatt/config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter, Seiten der Webseite |
