@@ -2,11 +2,13 @@
 Resourcepack für den privaten Minecraft Server Just-Survival.
 
 ## So geht es
-1. PNG oder Modell in `src/` ablegen
-2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
-3. `build/js-resourcepack.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `build/js-rp-datapack.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
+Alles, womit man direkt arbeitet, liegt in `resourcepack-werkstatt/`.
 
-4. `src/`, `pack/`, `datapack/` und `site/` auf den Branch `dev` pushen. GitHub öffnet automatisch einen Pull Request und prüft, ob `build.bat` gelaufen ist
+1. PNG oder Modell in `1-items/`, `2-paintings/` oder `3-armor/` ablegen
+2. `build.bat` doppelklicken. Das Skript prüft alles und erzeugt das fertige Pack
+3. `7-build/js-resourcepack.zip` in den Ordner `resourcepacks` einer Testinstanz kopieren und im Spiel ansehen. Bei Paintings zusätzlich `7-build/js-rp-datapack.zip` in den Ordner `datapacks` der Testwelt und die Welt neu laden
+
+4. Alle Änderungen auf den Branch `dev` pushen, auch die in `pack/`, `datapack/` und `site/`. GitHub öffnet automatisch einen Pull Request und prüft, ob `build.bat` gelaufen ist
 5. Pull Request mergen. Hat sich das Pack geändert, erstellt GitHub ein Release mit der nächsten Nummer. Hat sich die Webseite geändert, geht sie neu online
 
 Gebraucht wird Python ab Version 3.11, sonst nichts.
@@ -15,14 +17,14 @@ Gebraucht wird Python ab Version 3.11, sonst nichts.
 - **Name fehlt:** Das Skript vergleicht mit dem letzten Release und fragt nach, bevor ein Name verschwindet. Ohne Nachfrage geht es mit `python build.py --ja`
 
 ## Namen
-In `items/`, `armor/` und `paintings/` ist der erste Ordner der Namespace, alles darunter gehört zum Namen:
+In `1-items/`, `2-paintings/` und `3-armor/` ist der erste Ordner der Namespace, alles darunter gehört zum Namen:
 
 | Datei | Name im Spiel |
 | --- | --- |
-| `src/items/gv/icons/coin.png` | `gv:icons/coin` |
-| `src/items/gv/trophies/phase_trophy.json` | `gv:trophies/phase_trophy` |
-| `src/armor/anna/knight/` | `anna:knight` |
-| `src/paintings/anna/sunset_2x1.png` | `anna:sunset`, 2 Blöcke breit und 1 hoch |
+| `1-items/gv/icons/coin.png` | `gv:icons/coin` |
+| `1-items/gv/trophies/phase_trophy.json` | `gv:trophies/phase_trophy` |
+| `3-armor/anna/knight/` | `anna:knight` |
+| `2-paintings/anna/sunset_2x1.png` | `anna:sunset`, 2 Blöcke breit und 1 hoch |
 
 - Erlaubt sind nur Kleinbuchstaben, Zahlen, `_`, `-` und `.`
 - Nachträglich möglichst nichts umbenennen oder verschieben, sonst verlieren fertige Items ihr Modell
@@ -64,14 +66,14 @@ Zeigt den Spielern alle Bilder und kopiert beim Anklicken den Namen. Lokal anseh
 ## Ordner
 | Ordner oder Datei | Inhalt |
 | --- | --- |
-| `src/` | Eigene Dateien, nur hier wird gearbeitet |
-| `pack/` | Fertiges Resourcepack, nicht von Hand ändern |
-| `datapack/` | Fertiges Datapack für die Paintings, nicht von Hand ändern |
-| `site/` | Fertige Webseite, nicht von Hand ändern |
+| `resourcepack-werkstatt/` | Eigene Dateien, nur hier wird gearbeitet |
+| `resourcepack-werkstatt/1-items/`, `2-paintings/`, `3-armor/` | Bilder und Modelle |
+| `resourcepack-werkstatt/6-raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
+| `resourcepack-werkstatt/7-build/` | ZIPs zum Testen, nur lokal |
+| `resourcepack-werkstatt/config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter, Seiten der Webseite |
+| `build.py` | Das Skript, gestartet wird es mit `build.bat` |
+| `pack/`, `datapack/`, `site/` | Fertiges Resourcepack, Datapack und Webseite, nicht von Hand ändern |
 | `website/` | Vorlagen für die Webseite |
-| `build/` | ZIPs zum Testen, nur lokal |
-| `raw/` | Platz für `.bbmodel` und Rohdateien, nur lokal |
-| `config.toml` | Beschreibung, Format-Nummern für die Minecraft-Version, Stonecutter, Seiten der Webseite |
 | `.github/workflows/` | Abläufe auf GitHub: Prüfung, Pull Request, Release und Webseite |
 
 ## Im Spiel testen

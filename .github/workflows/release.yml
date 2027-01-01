@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      ZIPS: resourcepack-werkstatt/7-build
     steps:
       - uses: actions/checkout@v7
       - name: Pack prüfen und ZIPs packen
@@ -34,5 +35,5 @@ jobs:
         run: |
           letzte=$(git ls-remote --tags origin | grep -oE 'refs/tags/v[0-9]+$' | grep -oE '[0-9]+$' | sort -n | tail -n 1 || true)
           version="v$(( ${letzte:-0} + 1 ))"
-          gh release create "$version" build/js-resourcepack.zip build/js-rp-datapack.zip build/namen.txt \
+          gh release create "$version" "$ZIPS/js-resourcepack.zip" "$ZIPS/js-rp-datapack.zip" "$ZIPS/namen.txt" \
             --target "$GITHUB_SHA" --title "$version" --generate-notes

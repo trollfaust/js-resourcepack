@@ -1,8 +1,8 @@
 # Nur lokal: Blockbench-Projekte und Dateien von nanDeck
-/raw/
+/resourcepack-werkstatt/6-raw/
 
 # Nur lokal: ZIPs zum Testen, vom Skript erzeugt
-/build/
+/resourcepack-werkstatt/7-build/
 
 __pycache__/
 

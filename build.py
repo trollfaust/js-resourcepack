@@ -1,9 +1,10 @@
-"""Baut aus den Dateien in src/ das Resourcepack, das Datapack für Paintings und die Webseite.
+"""Baut aus den Dateien in resourcepack-werkstatt/ das Resourcepack, das Datapack für
+Paintings und die Webseite. Gestartet wird es mit resourcepack-werkstatt/build.bat.
 
 Ablauf:
-  1. src/items/, src/armor/ und src/paintings/ einlesen und alles prüfen
+  1. 1-items/, 2-paintings/ und 3-armor/ einlesen und alles prüfen
   2. Bei Fehlern: alle auflisten und abbrechen, der alte Stand bleibt unverändert
-  3. Sonst: pack/, datapack/ und site/ aktualisieren und die ZIPs in build/ packen
+  3. Sonst: pack/, datapack/ und site/ aktualisieren und die ZIPs in 7-build/ packen
 
 Item:      textures/item/...  das Bild
            models/item/...    die Form und welches Bild sie benutzt
@@ -16,7 +17,7 @@ Webseite:  site/...  aus den Vorlagen in website/, welche Seiten es gibt, steht 
 
 Optionen:
   --ja        fragt nicht nach, wenn Namen aus dem letzten Release fehlen
-  --pruefen   ändert nichts, sondern prüft, ob pack/, datapack/ und site/ zu src/ passen.
+  --pruefen   ändert nichts, sondern prüft, ob pack/, datapack/ und site/ aktuell sind.
               Das benutzt GitHub
 """
 
@@ -38,14 +39,21 @@ except ModuleNotFoundError:
     sys.exit("Python ist zu alt. Es wird mindestens Version 3.11 gebraucht.")
 
 ROOT = Path(__file__).resolve().parent
-ITEMS = ROOT / "src" / "items"
-ARMOR = ROOT / "src" / "armor"
-PAINTINGS = ROOT / "src" / "paintings"
+
+# Hier liegt alles, womit man direkt arbeitet. Die Nummern sind nur für die Reihenfolge
+WERKSTATT = ROOT / "resourcepack-werkstatt"
+ITEMS = WERKSTATT / "1-items"
+PAINTINGS = WERKSTATT / "2-paintings"
+ARMOR = WERKSTATT / "3-armor"
+RAW = WERKSTATT / "6-raw"
+BUILD = WERKSTATT / "7-build"
+
+# Das erzeugt das Skript
 PACK = ROOT / "pack"
 DATAPACK = ROOT / "datapack"
-WEBSITE = ROOT / "website"
 SITE = ROOT / "site"
-BUILD = ROOT / "build"
+
+WEBSITE = ROOT / "website"  # Vorlagen für site/
 
 ERLAUBT = re.compile(r"[a-z0-9_.-]+")
 MAX_NAME = 50  # So viele Zeichen passen im Anvil in das Namensfeld
@@ -62,8 +70,8 @@ warnungen: list[str] = []
 
 
 def kurz(pfad: Path) -> str:
-    """Pfad ab src/, so wie man ihn im Explorer sieht."""
-    return pfad.relative_to(ROOT).as_posix()
+    """Pfad ab resourcepack-werkstatt/, so wie man ihn im Explorer sieht."""
+    return pfad.relative_to(WERKSTATT).as_posix()
 
 
 def als_json(daten) -> bytes:
@@ -81,7 +89,7 @@ def adresse(text: str) -> str:
 
 def lies_config() -> dict:
     try:
-        config = tomllib.loads((ROOT / "config.toml").read_text("utf-8-sig"))
+        config = tomllib.loads((WERKSTATT / "config.toml").read_text("utf-8-sig"))
         pack = config["pack"]
         if any(type(pack[k]) is not int for k in ("format", "format_datapack")):
             raise ValueError("format und format_datapack müssen ganze Zahlen sein")
@@ -188,7 +196,7 @@ def ist_durchsichtig(pfad: Path) -> bool:
 
 
 def sammle(basis: Path, *endungen: str) -> list[Path]:
-    """Alle brauchbaren Dateien unter src/items/, src/armor/ oder src/paintings/."""
+    """Alle brauchbaren Dateien unter 1-items/, 2-paintings/ oder 3-armor/."""
     gefunden = []
     for pfad in sorted(basis.rglob("*")) if basis.is_dir() else []:
         if pfad.is_dir() or pfad.name in IGNORIERT:
@@ -237,7 +245,7 @@ class Bau:
 
     @staticmethod
     def teile(pfad: Path) -> tuple[str, str]:
-        """src/items/gv/icons/coin.png -> ("gv", "icons/coin")"""
+        """1-items/gv/icons/coin.png -> ("gv", "icons/coin")"""
         ns, *rest = pfad.relative_to(ITEMS).with_suffix("").parts
         return ns, "/".join(rest)
 
@@ -349,7 +357,7 @@ class Bau:
         for png in pngs:
             pruefe_png(png)
             if re.search(r"_\d+x\d+$", png.stem):
-                warnungen.append(f"{kurz(png)}: Ist das ein Painting? Dann gehört es nach src/paintings/")
+                warnungen.append(f"{kurz(png)}: Ist das ein Painting? Dann gehört es nach 2-paintings/")
 
         # 1. Eigene Modelle. Danach steht fest, welche PNGs nur Texturen sind
         vorlagen: dict[Path, tuple[str, list[str]]] = {}
@@ -636,7 +644,7 @@ class Website:
                 continue
             for ns in seite["namespaces"]:
                 if ns not in self.bau.web:
-                    warnungen.append(f"config.toml: Auf der Seite „{name}“ steht „{ns}“, dazu gibt es in src/ nichts")
+                    warnungen.append(f"config.toml: Auf der Seite „{name}“ steht „{ns}“, dazu gibt es keine Dateien")
             self.bilder = {}
             raeume = [self.raum(ns) for ns in seite["namespaces"] if ns in self.bau.web]
             gezeigt.update(r["name"] for r in raeume)
@@ -725,6 +733,9 @@ def main() -> int:
         print(f"Unbekannte Option: {', '.join(sorted(unbekannt))}")
         return 1
     pruefen = "--pruefen" in optionen
+    if not pruefen:
+        for ordner in (ITEMS, PAINTINGS, ARMOR, RAW, BUILD):
+            ordner.mkdir(exist_ok=True)  # Leere Ordner speichert Git nicht
     config = lies_config()
     bau = Bau()
     bau.baue_items()
@@ -743,7 +754,7 @@ def main() -> int:
         print("Es wurde nichts gebaut, der bisherige Stand ist unverändert.")
         return 1
     if not any(bau.namen.values()):
-        print("In src/ liegt noch nichts. Es wurde nichts gebaut.")
+        print("In 1-items/, 2-paintings/ und 3-armor/ liegt noch nichts. Es wurde nichts gebaut.")
         return 1
 
     pack = config["pack"]
@@ -767,7 +778,7 @@ def main() -> int:
 
     ordner = {PACK: bau.dateien, DATAPACK: bau.daten, SITE: website.dateien}
     if pruefen and (alt := [o.name + "/" for o, dateien in ordner.items() if not passt(o, dateien)]):
-        print(f"{' und '.join(alt)} passt nicht zu src/, website/ oder config.toml.")
+        print(f"{' und '.join(alt)} ist nicht auf dem neuesten Stand.")
         print("Bitte build.bat starten und die geänderten Dateien mit pushen.")
         return 1
     try:
@@ -787,8 +798,7 @@ def main() -> int:
         print("Alles in Ordnung, pack/, datapack/ und site/ sind aktuell.")
         return 0
     print(f"Fertig. {geaendert} Dateien geändert.")
-    print("Zum Testen: build/js-resourcepack.zip und build/js-rp-datapack.zip")
-    print("Webseite ansehen: site/index.html")
+    print("Zum Testen: 7-build/js-resourcepack.zip und 7-build/js-rp-datapack.zip")
     return 0
 
 
