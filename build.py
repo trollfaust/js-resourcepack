@@ -1,9 +1,10 @@
-"""Baut aus den Dateien in src/ das fertige Resourcepack und das Datapack für Paintings.
+"""Baut aus den Dateien in resourcepack-werkstatt/ das Resourcepack, das Datapack für
+Paintings und die Webseite. Gestartet wird es mit resourcepack-werkstatt/build.bat.
 
 Ablauf:
-  1. src/items/, src/armor/ und src/paintings/ einlesen und alles prüfen
+  1. 1-items/, 2-paintings/ und 3-armor/ einlesen und alles prüfen
   2. Bei Fehlern: alle auflisten und abbrechen, der alte Stand bleibt unverändert
-  3. Sonst: pack/ und datapack/ aktualisieren, build/js-resourcepack.zip und build/js-rp-datapack.zip packen
+  3. Sonst: pack/, datapack/ und site/ aktualisieren und die ZIPs in 7-build/ packen
 
 Item:      textures/item/...  das Bild
            models/item/...    die Form und welches Bild sie benutzt
@@ -12,13 +13,16 @@ Armor:     textures/entity/equipment/<Ebene>/...  die Texturen
            equipment/...      sagt, welche Textur auf welche Ebene kommt
 Painting:  textures/painting/...  das Bild
            painting_variant/...   die Größe in Blöcken (liegt im Datapack)
+Webseite:  site/...  aus den Vorlagen in website/, welche Seiten es gibt, steht in config.toml
 
 Optionen:
   --ja        fragt nicht nach, wenn Namen aus dem letzten Release fehlen
-  --pruefen   ändert pack/ und datapack/ nicht, sondern prüft, ob sie zu src/ passen.
+  --pruefen   ändert nichts, sondern prüft, ob pack/, datapack/ und site/ aktuell sind.
               Das benutzt GitHub
 """
 
+import base64
+import html
 import json
 import re
 import struct
@@ -35,12 +39,21 @@ except ModuleNotFoundError:
     sys.exit("Python ist zu alt. Es wird mindestens Version 3.11 gebraucht.")
 
 ROOT = Path(__file__).resolve().parent
-ITEMS = ROOT / "src" / "items"
-ARMOR = ROOT / "src" / "armor"
-PAINTINGS = ROOT / "src" / "paintings"
+
+# Hier liegt alles, womit man direkt arbeitet. Die Nummern sind nur für die Reihenfolge
+WERKSTATT = ROOT / "resourcepack-werkstatt"
+ITEMS = WERKSTATT / "1-items"
+PAINTINGS = WERKSTATT / "2-paintings"
+ARMOR = WERKSTATT / "3-armor"
+RAW = WERKSTATT / "6-raw"
+BUILD = WERKSTATT / "7-build"
+
+# Das erzeugt das Skript
 PACK = ROOT / "pack"
 DATAPACK = ROOT / "datapack"
-BUILD = ROOT / "build"
+SITE = ROOT / "site"
+
+WEBSITE = ROOT / "website"  # Vorlagen für site/
 
 ERLAUBT = re.compile(r"[a-z0-9_.-]+")
 MAX_NAME = 50  # So viele Zeichen passen im Anvil in das Namensfeld
@@ -57,12 +70,18 @@ warnungen: list[str] = []
 
 
 def kurz(pfad: Path) -> str:
-    """Pfad ab src/, so wie man ihn im Explorer sieht."""
-    return pfad.relative_to(ROOT).as_posix()
+    """Pfad ab resourcepack-werkstatt/, so wie man ihn im Explorer sieht."""
+    return pfad.relative_to(WERKSTATT).as_posix()
 
 
 def als_json(daten) -> bytes:
     return (json.dumps(daten, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def adresse(text: str) -> str:
+    """Für alle -> fuer-alle, damit es in eine Webadresse passt"""
+    text = text.lower().translate({ord("ä"): "ae", ord("ö"): "oe", ord("ü"): "ue", ord("ß"): "ss"})
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
 
 
 # ---------------------------------------------------------------- Einlesen
@@ -70,7 +89,7 @@ def als_json(daten) -> bytes:
 
 def lies_config() -> dict:
     try:
-        config = tomllib.loads((ROOT / "config.toml").read_text("utf-8-sig"))
+        config = tomllib.loads((WERKSTATT / "config.toml").read_text("utf-8-sig"))
         pack = config["pack"]
         if any(type(pack[k]) is not int for k in ("format", "format_datapack")):
             raise ValueError("format und format_datapack müssen ganze Zahlen sein")
@@ -80,6 +99,12 @@ def lies_config() -> dict:
             raise ValueError("stonecutter muss true oder false sein")
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", config["github"]["repo"]):
             raise ValueError("repo muss so aussehen: name/repo")
+        website = config["website"]
+        listen = [website["verstecken"], *(seite["namespaces"] for seite in website.get("seite", []))]
+        if any(not isinstance(li, list) or any(not isinstance(e, str) for e in li) for li in listen):
+            raise ValueError("verstecken und namespaces müssen Listen mit Texten sein, z. B. [\"gv\"]")
+        if any(not isinstance(seite[k], str) or not adresse(seite[k]) for seite in website.get("seite", []) for k in ("name", "gruppe")):
+            raise ValueError("name und gruppe einer Seite brauchen mindestens einen Buchstaben oder eine Zahl")
         return config
     except FileNotFoundError:
         fehler.append("config.toml fehlt")
@@ -171,7 +196,7 @@ def ist_durchsichtig(pfad: Path) -> bool:
 
 
 def sammle(basis: Path, *endungen: str) -> list[Path]:
-    """Alle brauchbaren Dateien unter src/items/, src/armor/ oder src/paintings/."""
+    """Alle brauchbaren Dateien unter 1-items/, 2-paintings/ oder 3-armor/."""
     gefunden = []
     for pfad in sorted(basis.rglob("*")) if basis.is_dir() else []:
         if pfad.is_dir() or pfad.name in IGNORIERT:
@@ -213,12 +238,14 @@ class Bau:
         self.daten: dict[str, bytes] = {}  # Datapack
         self.namen: dict[str, list[str]] = {"Items": [], "Armor": [], "Paintings": []}
         self.benutzt: set[Path] = set()
+        self.web: dict[str, dict[str, list]] = {}  # Was die Webseite pro Namespace zeigt
+        self.vorschau: dict[str, Path] = {}  # Eigene Vorschaubilder für die Webseite
 
     # -- Namen ----------------------------------------------------------
 
     @staticmethod
     def teile(pfad: Path) -> tuple[str, str]:
-        """src/items/gv/icons/coin.png -> ("gv", "icons/coin")"""
+        """1-items/gv/icons/coin.png -> ("gv", "icons/coin")"""
         ns, *rest = pfad.relative_to(ITEMS).with_suffix("").parts
         return ns, "/".join(rest)
 
@@ -239,6 +266,10 @@ class Bau:
         ns, name = self.teile(pfad)
         self.merke("Items", f"{ns}:{name}")
         self.schreibe_item(ns, name, modell)
+        self.zeige(ns, "items", {"name": f"{ns}:{name}", "modell": f"{ns}:item/{name}"})
+
+    def zeige(self, ns: str, art: str, eintrag: dict) -> None:
+        self.web.setdefault(ns, {"items": [], "armor": [], "paintings": []})[art].append(eintrag)
 
     # -- Texturen -------------------------------------------------------
 
@@ -326,7 +357,7 @@ class Bau:
         for png in pngs:
             pruefe_png(png)
             if re.search(r"_\d+x\d+$", png.stem):
-                warnungen.append(f"{kurz(png)}: Ist das ein Painting? Dann gehört es nach src/paintings/")
+                warnungen.append(f"{kurz(png)}: Ist das ein Painting? Dann gehört es nach 2-paintings/")
 
         # 1. Eigene Modelle. Danach steht fest, welche PNGs nur Texturen sind
         vorlagen: dict[Path, tuple[str, list[str]]] = {}
@@ -358,6 +389,9 @@ class Bau:
                 vorschau = png.with_name(png.name.removeprefix("_")).with_suffix("")
                 ist_vorschau = png.name.startswith("_") and vorschau in eigene
                 ist_vorlage = png.stem == VORLAGE and png.parent in vorlagen
+                if ist_vorschau:
+                    ns, name = self.teile(png.with_name(png.name.removeprefix("_")))
+                    self.vorschau[f"{ns}:{name}"] = png
                 if not (ist_vorschau or ist_vorlage):
                     warnungen.append(f"{kurz(png)}: Textur wird nicht verwendet")
                 continue
@@ -386,7 +420,7 @@ class Bau:
         for ordner, pngs in sets.items():
             ns, *rest = ordner.relative_to(ARMOR).parts
             name = "/".join(rest)
-            ebenen = {}
+            ebenen, icons = {}, []
             for png in pngs:
                 groesse = pruefe_png(png)
                 if png.stem in EBENEN:
@@ -405,10 +439,13 @@ class Bau:
                     self.schreibe_item(
                         ns, icon, {"parent": "minecraft:item/generated", "textures": {"layer0": f"{ns}:item/{icon}"}}
                     )
+                    icons.append({"name": f"{ns}:{icon}", "modell": f"{ns}:item/{icon}"})
             if not ebenen:
                 fehler.append(f"{kurz(ordner)}: Es fehlt eine Textur zum Tragen, z. B. humanoid.png")
             self.merke("Armor", f"{ns}:{name}")
             self.dateien[f"assets/{ns}/equipment/{name}.json"] = als_json({"layers": ebenen})
+            icons.sort(key=lambda i: ICONS.index(i["name"].rsplit("_", 1)[1]))
+            self.zeige(ns, "armor", {"name": f"{ns}:{name}", "ebenen": [e for e in ebenen if e != "humanoid_baby"], "icons": icons})
 
     def baue_paintings(self, stonecutter: bool) -> None:
         for png in sammle(PAINTINGS, ".png"):
@@ -444,6 +481,7 @@ class Bau:
                     "author": {"text": ns, "color": "gray"},
                 }
             )
+            self.zeige(ns, "paintings", {"name": f"{ns}:{name}", "breite": breite, "hoehe": hoehe})
             if stonecutter:
                 self.baue_rezept(png, ns, name, breite, hoehe)
 
@@ -487,6 +525,148 @@ class Bau:
                 },
             }
         )
+
+
+# --------------------------------------------------------------- Webseite
+
+
+class Website:
+    def __init__(self, bau: Bau, config: dict):
+        self.bau = bau
+        self.config = config
+        self.dateien: dict[str, bytes] = {}
+        self.bilder: dict[str, dict] = {}  # Bilder der Seite, die gerade entsteht
+
+    def bild(self, pfad: str) -> str:
+        """Nimmt eine Datei aus dem Pack in die Seite auf und gibt ihren Namen zurück.
+        Die Bilder stecken direkt in daten.js, so klappt die Seite auch per Doppelklick."""
+        daten = self.bau.dateien[pfad]
+        eintrag = {"url": "data:image/png;base64," + base64.b64encode(daten).decode("ascii")}
+        if pfad + ".mcmeta" in self.bau.dateien:
+            eintrag["animiert"] = True
+        self.bilder[pfad] = eintrag
+        return pfad
+
+    def modell(self, name: str) -> dict:
+        """Liest ein fertiges Modell und löst auf, was es von seiner Vorlage übernimmt."""
+        ns, pfad = name.split(":")
+        modell = json.loads(self.bau.dateien[f"assets/{ns}/models/{pfad}.json"])
+        parent = modell.get("parent", "")
+        if f"assets/{parent.replace(':', '/models/', 1)}.json" in self.bau.dateien:
+            oben = self.modell(parent)
+            return {
+                **oben,
+                **modell,
+                "parent": oben.get("parent", ""),
+                "textures": {**oben.get("textures", {}), **modell.get("textures", {})},
+                "display": {**oben.get("display", {}), **modell.get("display", {})},
+            }
+        return modell
+
+    def item(self, eintrag: dict) -> dict:
+        """So sieht das Item im Inventar aus: eigenes Vorschaubild, 3D-Modell oder flaches Bild."""
+        name = eintrag["name"]
+        if name in self.bau.vorschau:
+            daten = self.bau.vorschau[name].read_bytes()
+            self.bilder[f"vorschau/{name}"] = {"url": "data:image/png;base64," + base64.b64encode(daten).decode("ascii")}
+            return {"name": name, "bild": f"vorschau/{name}"}
+
+        modell = self.modell(eintrag["modell"])
+        texturen, fremd = {}, False
+        for schluessel, wert in modell.get("textures", {}).items():
+            wert = wert["sprite"] if isinstance(wert, dict) else wert
+            if not wert.startswith("#"):
+                ns, _, pfad = wert.rpartition(":")
+                datei = f"assets/{ns}/textures/{pfad}.png"
+                if datei in self.bau.dateien:
+                    wert = datei
+                else:
+                    fremd = True  # Textur aus Minecraft selbst, die haben wir nicht
+                    continue
+            texturen[schluessel] = wert
+        if modell.get("elements") and not fremd:
+            for datei in texturen.values():
+                if not datei.startswith("#"):
+                    self.bild(datei)
+            # Ohne eigene Einstellung gilt die Ansicht aus Minecraft: Blöcke schräg, Items von vorn
+            standard = [30, 225, 0] if "block" in modell.get("parent", "") else [0, 0, 0]
+            drehung = modell.get("display", {}).get("gui", {}).get("rotation", standard)
+            return {"name": name, "modell": {"elemente": modell["elements"], "texturen": texturen, "drehung": drehung}}
+        if "layer0" in texturen and not modell.get("elements"):
+            return {"name": name, "bild": self.bild(texturen["layer0"])}
+        warnungen.append(
+            f"{name}: Die Webseite kann das Modell nicht zeichnen, es benutzt Teile aus Minecraft. "
+            f"Leg ein eigenes Bild daneben: _{name.rsplit('/', 1)[-1].rsplit(':', 1)[-1]}.png"
+        )
+        return {}
+
+    def raum(self, ns: str) -> dict:
+        """Alles aus einem Namespace, was nicht versteckt ist."""
+        versteckt = set(self.config["verstecken"])
+        inhalt = self.bau.web[ns]
+        nach_name = lambda e: e["name"]
+        sichtbar = {art: sorted((e for e in li if e["name"] not in versteckt), key=nach_name) for art, li in inhalt.items()}
+        items = [i for i in map(self.item, sichtbar["items"]) if i]
+        armor = []
+        for s in sichtbar["armor"]:
+            pfad = s["name"].split(":")[1]
+            ebenen = {e: self.bild(f"assets/{ns}/textures/entity/equipment/{e}/{pfad}.png") for e in s["ebenen"]}
+            icons = [i for i in map(self.item, s["icons"]) if i and i["name"] not in versteckt]
+            armor.append({"name": s["name"], "ebenen": ebenen, "icons": icons})
+        paintings = [
+            {**p, "bild": self.bild(f"assets/{ns}/textures/painting/{p['name'].split(':')[1]}.png")}
+            for p in sichtbar["paintings"]
+        ]
+        return {"name": ns, "items": items, "armor": armor, "paintings": paintings}
+
+    def seite(self, ziel: str, titel: str, koerper: str, klasse: str = "", skripte: tuple[str, ...] = ()) -> None:
+        wurzel = "../" * ziel.count("/")
+        kopf = "".join(f'<script defer src="{pfad}"></script>\n' for pfad in skripte)
+        vorlage = (WEBSITE / "vorlage.html").read_text("utf-8")
+        for schluessel, wert in {
+            "TITEL": html.escape(titel), "KLASSE": klasse, "SKRIPTE": kopf, "INHALT": koerper, "WURZEL": wurzel,
+        }.items():
+            vorlage = vorlage.replace("{{" + schluessel + "}}", wert)
+        self.dateien[ziel] = vorlage.encode("utf-8")
+
+    def baue(self) -> None:
+        for datei in ("logo.svg", "schrift-text.css", "schrift-titel.css", "seite.js", "stil.css", "thema.js"):
+            self.dateien[datei] = (WEBSITE / datei).read_bytes().replace(b"\r\n", b"\n")
+        teil = lambda name: (WEBSITE / name).read_text("utf-8")
+
+        gruppen: dict[str, list[tuple[str, str]]] = {}
+        gezeigt: set[str] = set()
+        for seite in self.config.get("seite", []):
+            name, gruppe = seite["name"], seite["gruppe"]
+            ordner = f"{adresse(gruppe)}/{adresse(name)}"
+            if f"{ordner}/index.html" in self.dateien:
+                fehler.append(f"config.toml: Die Seite „{name}“ in „{gruppe}“ gibt es doppelt")
+                continue
+            for ns in seite["namespaces"]:
+                if ns not in self.bau.web:
+                    warnungen.append(f"config.toml: Auf der Seite „{name}“ steht „{ns}“, dazu gibt es keine Dateien")
+            self.bilder = {}
+            raeume = [self.raum(ns) for ns in seite["namespaces"] if ns in self.bau.web]
+            gezeigt.update(r["name"] for r in raeume)
+            daten = als_json({"namespaces": raeume, "bilder": self.bilder})
+            self.dateien[f"{ordner}/daten.js"] = b"const SEITE = " + daten.rstrip() + b";\n"
+            koerper = teil("teil-seite.html").replace("{{NAME}}", html.escape(name))
+            self.seite(f"{ordner}/index.html", f"{name}: Just Survival", koerper, skripte=("daten.js", "../../seite.js"))
+            gruppen.setdefault(gruppe, []).append((name, ordner))
+
+        for ns in sorted(set(self.bau.web) - gezeigt):
+            warnungen.append(f"{ns}: Steht auf keiner Seite der Webseite, siehe [[website.seite]] in config.toml")
+        namen = {e["name"] for inhalt in self.bau.web.values() for li in inhalt.values() for e in li}
+        namen |= {i["name"] for inhalt in self.bau.web.values() for s in inhalt["armor"] for i in s["icons"]}
+        for name in sorted(set(self.config["verstecken"]) - namen):
+            warnungen.append(f"config.toml: „{name}“ soll versteckt werden, den Namen gibt es aber nicht")
+
+        liste = ""
+        for gruppe, seiten in gruppen.items():
+            links = "".join(f'<a class="name" href="{ordner}/index.html">{html.escape(n)}</a>' for n, ordner in seiten)
+            liste += f'<h2>{html.escape(gruppe)}</h2>\n<div class="namen">{links}</div>\n'
+        self.seite("index.html", "Just Survival: Resourcepack", teil("teil-start.html").replace("{{SEITEN}}", liste), "start")
+        self.seite("anleitung/index.html", "Anleitung: Just Survival", teil("teil-anleitung.html"))
 
 
 # -------------------------------------------------------------- Schreiben
@@ -553,11 +733,17 @@ def main() -> int:
         print(f"Unbekannte Option: {', '.join(sorted(unbekannt))}")
         return 1
     pruefen = "--pruefen" in optionen
+    if not pruefen:
+        for ordner in (ITEMS, PAINTINGS, ARMOR, RAW, BUILD):
+            ordner.mkdir(exist_ok=True)  # Leere Ordner speichert Git nicht
     config = lies_config()
     bau = Bau()
     bau.baue_items()
     bau.baue_armor()
     bau.baue_paintings(config.get("paintings", {}).get("stonecutter", False))
+    website = Website(bau, config.get("website", {}))
+    if not fehler:
+        website.baue()
 
     if warnungen:
         print(f"Warnungen ({len(warnungen)}):")
@@ -568,7 +754,7 @@ def main() -> int:
         print("Es wurde nichts gebaut, der bisherige Stand ist unverändert.")
         return 1
     if not any(bau.namen.values()):
-        print("In src/ liegt noch nichts. Es wurde nichts gebaut.")
+        print("In 1-items/, 2-paintings/ und 3-armor/ liegt noch nichts. Es wurde nichts gebaut.")
         return 1
 
     pack = config["pack"]
@@ -590,12 +776,13 @@ def main() -> int:
                 return 1
             print()
 
-    if pruefen and not (passt(PACK, bau.dateien) and passt(DATAPACK, bau.daten)):
-        print("pack/ oder datapack/ passt nicht zu src/.")
+    ordner = {PACK: bau.dateien, DATAPACK: bau.daten, SITE: website.dateien}
+    if pruefen and (alt := [o.name + "/" for o, dateien in ordner.items() if not passt(o, dateien)]):
+        print(f"{' und '.join(alt)} ist nicht auf dem neuesten Stand.")
         print("Bitte build.bat starten und die geänderten Dateien mit pushen.")
         return 1
     try:
-        geaendert = 0 if pruefen else schreibe_pack(PACK, bau.dateien) + schreibe_pack(DATAPACK, bau.daten)
+        geaendert = 0 if pruefen else sum(schreibe_pack(o, dateien) for o, dateien in ordner.items())
         schreibe_zip(BUILD / "js-resourcepack.zip", bau.dateien)
         schreibe_zip(BUILD / "js-rp-datapack.zip", bau.daten)
         (BUILD / "namen.txt").write_bytes(("\n".join(liste) + "\n").encode("utf-8"))
@@ -608,9 +795,10 @@ def main() -> int:
             print(f"{art} ({len(namen)}):")
             print(*(f"  {n}" for n in sorted(namen)), sep="\n", end="\n\n")
     if pruefen:
-        print("Alles in Ordnung, pack/ und datapack/ passen zu src/.")
+        print("Alles in Ordnung, pack/, datapack/ und site/ sind aktuell.")
         return 0
-    print(f"Fertig. {geaendert} Dateien geändert, zum Testen: build/js-resourcepack.zip und build/js-rp-datapack.zip")
+    print(f"Fertig. {geaendert} Dateien geändert.")
+    print("Zum Testen: 7-build/js-resourcepack.zip und 7-build/js-rp-datapack.zip")
     return 0
 
 

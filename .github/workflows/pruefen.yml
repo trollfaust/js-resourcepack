@@ -1,5 +1,5 @@
 # Läuft bei jedem Push auf dev:
-# 1. Prüft, ob pack/ und datapack/ zu src/ passen, also ob build.bat gelaufen ist
+# 1. Prüft, ob pack/, datapack/ und site/ aktuell sind, also ob build.bat gelaufen ist
 # 2. Öffnet einen Pull Request nach main, falls es noch keinen gibt
 name: Prüfen und Pull Request
 
